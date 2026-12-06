@@ -791,3 +791,44 @@ fn deep_nesting_stops_at_the_limit_within_a_small_stack() {
     };
     std::thread::Builder::new().stack_size(1 << 20).spawn(run).unwrap().join().unwrap();
 }
+
+#[test]
+fn a_slot_keeps_its_content_under_a_row_that_binds_other_fields() {
+    // The instance's row for the slot frame binds only a padding variable: the frame's slot
+    // property reference in the main still holds, so the slot shows the assigned content.
+    let padding = o(vec![("entries", arr(vec![o(vec![("variableData", alias_data(90)), ("variableField", e("STACK_PADDING_LEFT"))])]))]);
+    let content = o(vec![("slotContentIdValue", o(vec![("guid", g(30))]))]);
+    let slot = o(vec![("defID", g(80)), ("varValue", o(vec![("value", content), ("dataType", e("SLOT_CONTENT_ID"))]))]);
+    let row = o(vec![("guidPath", o(vec![("guids", arr(vec![g(11)]))])), ("parameterConsumptionMap", padding)]);
+    let def = o(vec![("id", g(80)), ("name", s("Slot")), ("type", e("SLOT"))]);
+    let size = || ("size", xy(100.0, 100.0));
+    let msg = o(vec![(
+        "nodeChanges",
+        arr(vec![
+            node(0, None, "DOCUMENT", "Document", vec![]),
+            node(1, Some((0, "!")), "CANVAS", "Page", vec![]),
+            node(2, Some((0, "\"")), "CANVAS", "Internal Only Canvas", vec![("internalOnly", Kv::Bool(true))]),
+            node(10, Some((1, "!")), "SYMBOL", "Main", vec![size(), ("componentPropDefs", arr(vec![def]))]),
+            node(11, Some((10, "!")), "FRAME", "Slot", vec![size(), ("parameterConsumptionMap", prop_ref(80, "SLOT_CONTENT_ID"))]),
+            node(30, Some((2, "!")), "FRAME", "Content", vec![size(), ("isSlotContent", Kv::Bool(true))]),
+            node(31, Some((30, "!")), "TEXT", "Label", vec![size(), ("textData", o(vec![("characters", s("Featured Videos"))]))]),
+            node(
+                20,
+                Some((1, "\"")),
+                "INSTANCE",
+                "Card",
+                vec![
+                    size(),
+                    ("symbolData", o(vec![("symbolID", g(10)), ("symbolOverrides", arr(vec![row]))])),
+                    ("componentPropAssignments", arr(vec![slot])),
+                ],
+            ),
+        ]),
+    )]);
+
+    let out = mapped(&msg);
+
+    let slot = &named(&out.json, "Card")["children"][0];
+    assert_eq!(slot["name"], "Slot");
+    assert_eq!(slot["children"][0]["characters"], "Featured Videos", "{slot}");
+}

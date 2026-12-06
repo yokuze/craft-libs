@@ -250,7 +250,7 @@ impl<'a> Mapper<'a> {
     /// A layer's component property references, and inside an instance the values they take.
     pub(super) fn prop_refs(&mut self, o: &mut Obj, v: &View<'a>, inst: Option<&Inst<'a>>) {
         let mut refs = Obj::new();
-        for e in v.get("parameterConsumptionMap").and_then(|m| m.get("entries")).map(Kv::list).unwrap_or_default() {
+        for e in consumption_entries(v) {
             let field = match e.get("variableField").and_then(Kv::str) {
                 Some("VISIBLE") => "visible",
                 Some("TEXT_DATA") => "characters",
@@ -497,10 +497,23 @@ pub(super) fn assigned<'k, 's>(assignment: &'k Kv<'s>) -> Option<&'k Kv<'s>> {
 
 /// The property a layer's `field` is bound to (`parameterConsumptionMap`).
 pub(super) fn prop_ref(v: &View, field: &str) -> Option<String> {
-    v.get("parameterConsumptionMap")?.get("entries")?.list().iter().find_map(|e| {
+    consumption_entries(v).into_iter().find_map(|e| {
         if e.get("variableField").and_then(Kv::str) != Some(field) {
             return None;
         }
         e.get("variableData")?.get("value")?.get("propRefValue")?.get("defId").and_then(guid)
     })
+}
+
+/// The `parameterConsumptionMap` entries of a layer and its override rows, one per field, the
+/// topmost row's first. A row lists only the fields it binds itself, such as a padding variable,
+/// so the property references of the main's layer still hold under it.
+fn consumption_entries<'a>(v: &View<'a>) -> Vec<&'a Kv<'a>> {
+    let mut seen = BTreeSet::new();
+    v.layers
+        .iter()
+        .rev()
+        .flat_map(|layer| layer.get("parameterConsumptionMap").and_then(|m| m.get("entries")).map(Kv::list).unwrap_or_default())
+        .filter(|e| seen.insert(e.get("variableField").and_then(Kv::str)))
+        .collect()
 }
