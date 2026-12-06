@@ -1,3 +1,4 @@
+use super::component::consumption_entries;
 use super::paint::color;
 use super::{Kv, MAX_EXPR_DEPTH, Mapper, Obj, Value, View, guid, json, num, ref_guid};
 
@@ -40,6 +41,15 @@ impl<'a> Mapper<'a> {
                 }
                 _ => self.warn(format!("variables bound to {} are not imported from .fig files yet", field.to_ascii_lowercase().replace('_', " "))),
             }
+        }
+        // A text layer can also take its text from a variable through its property bindings.
+        if !bound.contains_key("characters")
+            && let Some(var) = consumption_entries(v)
+                .into_iter()
+                .find(|e| e.get("variableField").and_then(Kv::str) == Some("TEXT_DATA"))
+                .and_then(|e| alias(e.get("variableData")))
+        {
+            bound.insert("characters".into(), json!({"type": "VARIABLE_ALIAS", "id": var}));
         }
         if !bound.is_empty() {
             o.insert("boundVariables".into(), Value::Object(bound));
@@ -165,4 +175,56 @@ pub(super) fn variable_value(d: &Kv) -> Option<Value> {
         return Some(json!(x));
     }
     v.get("textValue").and_then(Kv::str).map(|s| json!(s))
+}
+
+/// Each text layer in `node`'s tree that is bound to a string variable takes the variable's value
+/// in the mode that applies to it: the nearest explicit mode for the variable's collection, from
+/// the layer up, else the collection's default mode. Figma shows that value, not the layer's own
+/// text or an instance's text override.
+pub(super) fn show_bound_text(node: &mut Value, meta: &Value) {
+    bound_text(node, meta, &mut Vec::new());
+}
+
+fn bound_text(node: &mut Value, meta: &Value, modes: &mut Vec<(String, String)>) {
+    let outer = modes.len();
+    if let Some(own) = node.get("explicitVariableModes").and_then(Value::as_object) {
+        modes.extend(own.iter().filter_map(|(set, mode)| Some((set.clone(), mode.as_str()?.to_owned()))));
+    }
+    let bound = node.pointer("/boundVariables/characters/id").and_then(Value::as_str);
+    if let Some(text) = bound.and_then(|id| variable_text(meta, id, modes))
+        && let Some(o) = node.as_object_mut()
+        && o.get("characters").and_then(Value::as_str) != Some(text.as_str())
+    {
+        // Run styles count the chars they were made for.
+        o.remove("characterStyleOverrides");
+        o.remove("styleOverrideTable");
+        o.remove("_figLineStarts");
+        o.insert("characters".into(), json!(text));
+    }
+    for child in node.get_mut("children").and_then(Value::as_array_mut).into_iter().flatten() {
+        bound_text(child, meta, modes);
+    }
+    modes.truncate(outer);
+}
+
+/// Variable `id`'s string value in `modes` (the innermost last), following aliases.
+fn variable_text(meta: &Value, id: &str, modes: &[(String, String)]) -> Option<String> {
+    let mut id = id.to_owned();
+    for _ in 0..MAX_EXPR_DEPTH {
+        let var = meta.get("variables")?.get(&id)?;
+        let set = var.get("variableCollectionId")?.as_str()?;
+        let mode = match modes.iter().rev().find(|(s, _)| s == set) {
+            Some((_, m)) => m.as_str(),
+            None => meta.get("variableCollections")?.get(set)?.get("defaultModeId")?.as_str()?,
+        };
+        let value = var.get("valuesByMode")?.get(mode)?;
+        if let Some(text) = value.as_str() {
+            return Some(text.to_owned());
+        }
+        if value.get("type").and_then(Value::as_str) != Some("VARIABLE_ALIAS") {
+            return None;
+        }
+        id = value.get("id")?.as_str()?.to_owned();
+    }
+    None
 }

@@ -832,3 +832,62 @@ fn a_slot_keeps_its_content_under_a_row_that_binds_other_fields() {
     assert_eq!(slot["name"], "Slot");
     assert_eq!(slot["children"][0]["characters"], "Featured Videos", "{slot}");
 }
+
+#[test]
+fn a_text_layer_bound_to_a_string_variable_shows_its_value_in_the_mode_that_applies() {
+    // The instance's text override is older than the binding: Figma shows the variable's value,
+    // in the mode the instance sets for the variable's collection.
+    let modes = arr(vec![
+        o(vec![("id", g(90)), ("name", s("Short")), ("sortPosition", s("!"))]),
+        o(vec![("id", g(91)), ("name", s("Long")), ("sortPosition", s("\""))]),
+    ]);
+    let text_value = |t: &'static str| o(vec![("value", o(vec![("textValue", s(t))])), ("dataType", e("STRING"))]);
+    let values = o(vec![(
+        "entries",
+        arr(vec![
+            o(vec![("modeID", g(90)), ("variableData", text_value("[title]"))]),
+            o(vec![("modeID", g(91)), ("variableData", text_value("[a longer title]"))]),
+        ]),
+    )]);
+    let binding = o(vec![("entries", arr(vec![o(vec![("variableData", alias_data(5)), ("variableField", e("TEXT_DATA"))])]))]);
+    let row = o(vec![("guidPath", o(vec![("guids", arr(vec![g(11)]))])), ("textData", o(vec![("characters", s("This Is My Family"))]))]);
+    let long = o(vec![("entries", arr(vec![o(vec![("variableSetID", o(vec![("guid", g(4))])), ("variableModeID", g(91))])]))]);
+    let size = || ("size", xy(100.0, 20.0));
+    let msg = o(vec![(
+        "nodeChanges",
+        arr(vec![
+            node(0, None, "DOCUMENT", "Document", vec![]),
+            node(1, Some((0, "!")), "CANVAS", "Page", vec![]),
+            node(2, Some((0, "\"")), "CANVAS", "Internal", vec![("internalOnly", Kv::Bool(true))]),
+            node(4, Some((2, "!")), "VARIABLE_SET", "Content", vec![("variableSetModes", modes)]),
+            node(
+                5,
+                Some((2, "\"")),
+                "VARIABLE",
+                "Title",
+                vec![("variableSetID", o(vec![("guid", g(4))])), ("variableResolvedType", e("STRING")), ("variableDataValues", values)],
+            ),
+            node(10, Some((1, "!")), "SYMBOL", "Card", vec![size()]),
+            node(
+                11,
+                Some((10, "!")),
+                "TEXT",
+                "Title",
+                vec![size(), ("textData", o(vec![("characters", s("[title]"))])), ("parameterConsumptionMap", binding)],
+            ),
+            node(
+                20,
+                Some((1, "\"")),
+                "INSTANCE",
+                "Card instance",
+                vec![size(), ("symbolData", o(vec![("symbolID", g(10)), ("symbolOverrides", arr(vec![row]))])), ("variableModeBySetMap", long)],
+            ),
+        ]),
+    )]);
+
+    let out = mapped(&msg);
+
+    let title = &named(&out.json, "Card instance")["children"][0];
+    assert_eq!(title["boundVariables"]["characters"]["id"], "1:5", "{title}");
+    assert_eq!(title["characters"], "[a longer title]", "{title}");
+}

@@ -508,7 +508,7 @@ pub(super) fn prop_ref(v: &View, field: &str) -> Option<String> {
 /// The `parameterConsumptionMap` entries of a layer and its override rows, one per field, the
 /// topmost row's first. A row lists only the fields it binds itself, such as a padding variable,
 /// so the property references of the main's layer still hold under it.
-fn consumption_entries<'a>(v: &View<'a>) -> Vec<&'a Kv<'a>> {
+pub(super) fn consumption_entries<'a>(v: &View<'a>) -> Vec<&'a Kv<'a>> {
     let mut seen = BTreeSet::new();
     v.layers
         .iter()

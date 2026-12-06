@@ -153,6 +153,7 @@ pub fn to_rest<'a>(msg: &'a Kv<'a>, name: &str, options: &Options<'a>) -> Mapped
         out["componentSets"] = Value::Object(std::mem::take(&mut m.sets));
     }
     if let Some(vars) = m.variables() {
+        variables::show_bound_text(&mut out["document"], &vars);
         out["meta"] = vars;
     }
     let styles = m.style_definitions();
